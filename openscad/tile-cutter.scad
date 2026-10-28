@@ -7,7 +7,7 @@
 part = "assembly"; // [assembly, print, guide, trolley, bearings, bolts, nuts, washers, cutter_arm, cutter_arm_print, cutter_wheel, cutter_axle, handle, handle_stud]
 
 /* [Guide] */
-guide_width = 40; // [20:1:100]
+guide_width = 50; // [20:1:100]
 guide_height = 20; // [5:1:30]
 guide_length = 190; // [80:5:400]
 show_guide = true;
@@ -53,12 +53,12 @@ nut_recess_below_top = 0.2; // [0:0.1:2] Nut top sits below the trolley surface.
 /* [Cutter arm and hinge] */
 cutter_arm_length = 96; // [60:1:130]
 cutter_arm_width = 44; // [25:1:60] Narrow hinge neck width.
-cutter_arm_body_width = 86; // [60:1:140] Wide section carrying the offset cutter.
-cutter_arm_end_width = 86; // [70:1:140] Matches the trolley's overall width for the default guide.
+cutter_arm_body_width = 96; // [60:1:140] Wide section carrying the offset cutter.
+cutter_arm_end_width = 96; // [70:1:140] Matches the trolley's overall width for the default guide.
 cutter_arm_end_length = 18; // [10:1:35] Length of the widened cutter end.
 cutter_arm_opposite_trim = 18; // [0:1:30] Remove unused width opposite the cutter; zero restores the full outline.
 cutter_arm_neck_length = 16; // [10:1:30] Keeps the wide grip clear of the reinforced ears when raised.
-cutter_arm_thickness = 10; // [6:0.5:20] Same as trolley thickness by default.
+cutter_arm_thickness = 10; // [6:0.5:20] Base plate thickness; the flat upper face also covers the hinge boss.
 grip_dome_height = 0; // [0:0.5:12] Palm dome height; zero restores the flat arm.
 cutter_arm_angle = 0; // [0:1:35] Raised angle of the free end; zero puts the cutter on the tile.
 hinge_end = "far"; // [near,far] Hinge at the far end; cutter arm spans back over the trolley.
@@ -152,7 +152,7 @@ cutter_thread_pitch = metric_pitch(cutter_axle_diameter);
 cutter_thread_pilot_ratio = thread_ratio(cutter_axle_diameter);
 cutter_axle_head_diameter = cutter_axle_diameter*1.625;
 cutter_axle_head_thickness = cutter_axle_diameter*0.625;
-thread_profile_width = 0.42; // Fraction of pitch occupied by each thread flank.
+thread_profile_width = 0.42; // Half-width of the thread root as a fraction of pitch.
 thread_clearance = 0.18; // Printed radial allowance in internal threads.
 bearing_radius = bearing_outer_diameter/2;
 mount_station_y = trolley_length/2+trolley_end_tab_length/2;
@@ -180,6 +180,8 @@ side_flange_diameter = bearing_inner_ring_diameter;
 side_support_bottom_z = guide_height-body_bottom_z;
 side_support_height = -side_support_bottom_z;
 body_top_z = body_bottom_z+trolley_thickness;
+cutter_arm_top_z = max(cutter_arm_thickness, hinge_boss_diameter)/2;
+cutter_arm_plate_height = cutter_arm_thickness/2+cutter_arm_top_z;
 hinge_end_sign = hinge_end == "near" ? -1 : 1;
 hinge_axis_y = hinge_end_sign*(trolley_length/2-hinge_edge_inset);
 hinge_axis_z = body_top_z+cutter_arm_thickness/2+hinge_lift;
@@ -218,7 +220,7 @@ cutter_outer_cheek_x = cutter_local_x+cutter_side_sign*cutter_cheek_offset;
 assert(handle_arm_thread_depth > handle_stud_arm_engagement &&
        handle_thread_depth > handle_stud_grip_engagement,
        "Handle sockets need clearance beyond both stud ends");
-assert(cutter_arm_thickness/2-handle_arm_thread_depth >
+assert(cutter_arm_top_z-handle_arm_thread_depth >
        cutter_axle_local_z+cutter_radius+cutter_fork_wheel_clearance+2,
        "Handle socket leaves too little material above the cutter cavity");
 assert(handle_base_diameter > 12 && handle_thread_depth < handle_height-4,
@@ -280,7 +282,7 @@ assert(cutter_arm_end_width >= cutter_arm_body_width,
        "Cutter end width must be at least the body width");
 assert(cutter_arm_neck_length < cutter_arm_length-hinge_front_inset,
        "Cutter arm neck leaves no room for its wide body");
-assert(depth_stop_slot_depth > 0 && depth_stop_slot_depth < cutter_arm_thickness,
+assert(depth_stop_slot_depth > 0 && depth_stop_slot_depth < cutter_arm_plate_height,
        "Adjust stop height or hinge lift so the depth-stop pocket fits inside the arm");
 assert(hinge_front_inset < cutter_arm_length &&
        hinge_edge_inset < trolley_length/2,
@@ -319,20 +321,35 @@ assert(guide_width/2+side_wing_extension >
 assert(trolley_length+2*trolley_end_tab_length <= guide_length,
        "Trolley outline must fit on the guide length");
 
-// Printed triangular helical thread. The hole cutter uses the same profile
-// as the external bolt, so the two parts can be printed and assembled directly.
+// Sweep an axial tooth profile along a right-handed helix.
+// The hole cutter and external bolt share the same profile.
 module threaded_ridge(nominal_d, pitch, length, pilot_ratio) {
     major_r = nominal_d/2;
     pilot_r = nominal_d*pilot_ratio/2;
-    turns = max(1, length/pitch);
-    translate([0, 0, -length/2])
-        linear_extrude(height=length, twist=360*turns,
-                       slices=max(24, ceil(turns*24)), convexity=10)
-            polygon(points=[
-                [pilot_r, -pitch*thread_profile_width/2],
-                [major_r, 0],
-                [pilot_r, pitch*thread_profile_width/2]
-            ]);
+    // Extra turns at both ends are clipped to the requested shaft/socket length.
+    turns = length/pitch+2;
+    steps = ceil(turns*96);
+    profile = [
+        [pilot_r-eps, -pitch*thread_profile_width],
+        [major_r, -pitch/16],
+        [major_r, pitch/16],
+        [pilot_r-eps, pitch*thread_profile_width]
+    ];
+    n = len(profile);
+    points = [for (i=[0:steps], p=profile)
+        let(a=360*turns*i/steps)
+        [p[0]*cos(a), p[0]*sin(a), -length/2-pitch+pitch*a/360+p[1]]];
+    faces = concat(
+        [[for (j=[n-1:-1:0]) j]],
+        [for (i=[0:steps-1], j=[0:n-1], t=[0:1])
+            let(a=n*i+j, b=n*i+(j+1)%n, c=n*(i+1)+(j+1)%n, d=n*(i+1)+j)
+            t == 0 ? [a,b,c] : [a,c,d]],
+        [[for (j=[0:n-1]) n*steps+j]]
+    );
+    intersection() {
+        polyhedron(points=points, faces=faces, convexity=10);
+        cylinder(r=major_r+eps, h=length, center=true);
+    }
 }
 
 module threaded_hole(length, nominal_d, pitch, pilot_ratio) {
@@ -535,7 +552,7 @@ assert(fin_spacing/2+fin_thickness/2+fin_slot_clearance+body_edge_radius
        "Guide pockets must remain inside the arm sides");
 assert(max([for (i=[0:36])
            fin_top_in_arm(-depth_stop_angle+(35+depth_stop_angle)*i/36)])
-       < cutter_arm_thickness/2-fin_roof_thickness,
+       < cutter_arm_top_z-fin_roof_thickness,
        "Guides would protrude above the arm: reduce their height or length");
 
 module elliptical_guide_pockets() {
@@ -553,8 +570,10 @@ module elliptical_guide_pockets() {
 }
 
 module small_depth_stop() {
-    translate([0, depth_stop_y, trolley_thickness])
-        linear_extrude(height=depth_stop_height)
+    // Overlap the rounded plate so mesh faceting cannot leave a detached stop.
+    join_overlap = max(eps, body_edge_radius/4);
+    translate([0, depth_stop_y, trolley_thickness-join_overlap])
+        linear_extrude(height=depth_stop_height+join_overlap)
             square([depth_stop_width, depth_stop_width], center=true);
 }
 
@@ -824,12 +843,26 @@ module opposite_trim_2d() {
                  [trim_outer+20, trim_start_y]]));
 }
 
+// Raise the flat grip face to the hinge crown without moving the axle or underside pockets.
+module cutter_arm_plate() {
+    r = min(body_edge_radius, cutter_arm_plate_height/2-eps);
+    corner = max(body_corner_radius, r);
+    translate([0, 0, -cutter_arm_thickness/2])
+        comfortable_plate(cutter_arm_plate_height) cutter_arm_outline_2d();
+    // Keep the inset roof exactly on the bed plane despite sphere tessellation.
+    // Its perimeter stays inside the roundover rather than filling it back in.
+    if (r > 0)
+        translate([0, 0, cutter_arm_top_z-r-eps])
+            linear_extrude(height=r+eps)
+                offset(delta=-r)
+                    offset(r=corner) offset(delta=-corner) cutter_arm_outline_2d();
+}
+
 // Arm is centred on the hinge axis; the free end extends toward -Y.
 module cutter_arm_centered() {
     difference() {
         union() {
-            translate([0, 0, -cutter_arm_thickness/2])
-                comfortable_plate(cutter_arm_thickness) cutter_arm_outline_2d();
+            cutter_arm_plate();
             cutter_fork();
             // Rounded transverse boss keeps the main grip plate at its existing height.
             rotate([0, 90, 0])
@@ -844,7 +877,7 @@ module cutter_arm_centered() {
         running_bearing_reliefs();
         // Blind M8 socket directly above the scoring-wheel axis.
         translate([cutter_local_x,cutter_local_y,
-                   cutter_arm_thickness/2-handle_arm_thread_depth/2+eps/2])
+                   cutter_arm_top_z-handle_arm_thread_depth/2+eps/2])
             threaded_hole(handle_arm_thread_depth+eps,8,metric_pitch(8),thread_ratio(8));
     }
 }
@@ -893,7 +926,7 @@ module palm_dome() {
             [for(j=[0:sectors-1])
                 [bottom, 1+(rings-1)*sectors+(j+1)%sectors,
                  1+(rings-1)*sectors+j]]);
-        translate([0, 0, cutter_arm_thickness/2-eps])
+        translate([0, 0, cutter_arm_top_z-eps])
             polyhedron(points=points, faces=faces, convexity=10);
     }
 }
@@ -1066,72 +1099,104 @@ module cutter_arm() {
 }
 // Upper grip face on the bed; fork and all blind pockets face upward.
 module cutter_arm_print() {
+    assert(grip_dome_height == 0,
+           "Set grip_dome_height to 0 to print the arm on its flat upper face");
     color(cutter_arm_color)
-        translate([0, 0, max(cutter_arm_thickness, hinge_boss_diameter)/2])
+        translate([0, 0, cutter_arm_top_z])
             rotate([180, 0, 0]) cutter_arm_centered();
 }
 
 module print_layout() {
-    color(bolt_color)
-        for(i=[0:1]) translate([-10+i*14,-115,0]) cutter_washer();
-    color(cutter_arm_color) translate([-65,-115,0]) handle();
-    color(bolt_color) translate([-30,-115,0]) handle_stud();
-    gap = 12;
-    trolley_half_width = guide_width/2+side_wing_extension;
-    arm_half_width = max(cutter_arm_width, cutter_arm_body_width, cutter_arm_end_width)/2;
-    trolley();
-    translate([trolley_half_width+gap+arm_half_width,
-               -cutter_arm_length/2+hinge_front_inset, 0]) cutter_arm_print();
+    bed_size = 230;
+    margin = 8;
+    gap = 8;
+    trolley_width = guide_width+2*side_wing_extension;
+    arm_width = max(cutter_arm_width, cutter_arm_body_width, cutter_arm_end_width);
+    main_half_depth = max(trolley_length/2+trolley_end_tab_length,
+                          effective_side_wing_length/2,
+                          cutter_arm_length/2+hinge_boss_diameter/2);
+
+    // Reserve a square block for the handle; pack the 19 smaller parts around it.
+    columns = 8;
+    cell_diameter = max(screw_head_diameter, cutter_axle_head_diameter,
+                        hinge_head_diameter, nut_width_across_flats/cos(30),
+                        hinge_nut_width_across_flats/cos(30),
+                        hinge_washer_outer_diameter, side_flange_diameter,
+                        cutter_inner_ring_diameter, 8);
+    cell_step = cell_diameter+gap;
+    handle_cells = ceil((max(handle_diameter, handle_base_diameter)+gap)/cell_step);
+    rows = max(handle_cells, ceil((19+handle_cells*handle_cells)/columns));
+    layout_width = max(trolley_width+gap+arm_width, columns*cell_step-gap);
+    layout_depth = 2*main_half_depth+rows*cell_step;
+    origin_x = (bed_size-layout_width)/2;
+    origin_y = (bed_size-layout_depth)/2;
+    grid_x = origin_x+cell_diameter/2;
+    grid_y = origin_y+2*main_half_depth+gap+cell_diameter/2;
+
+    assert(handle_cells < columns && layout_width+2*margin <= bed_size &&
+           layout_depth+2*margin <= bed_size,
+           "Print layout exceeds 230 x 230 mm: reduce the part dimensions");
+
+    function small_part_cell(i) =
+        let(free_columns=columns-handle_cells,
+            beside_handle=handle_cells*free_columns,
+            remaining=i-beside_handle)
+        i < beside_handle
+            ? [handle_cells+i%free_columns, floor(i/free_columns)]
+            : [remaining%columns, handle_cells+floor(remaining/columns)];
+
+    module place_small_part(i) {
+        cell = small_part_cell(i);
+        translate([grid_x+cell[0]*cell_step, grid_y+cell[1]*cell_step, 0])
+            children();
+    }
+
+    translate([origin_x+trolley_width/2, origin_y+main_half_depth, 0]) trolley();
+    translate([origin_x+trolley_width+gap+arm_width/2,
+               origin_y+main_half_depth-cutter_arm_length/2+hinge_front_inset, 0])
+        cutter_arm_print();
+    color(cutter_arm_color)
+        translate([grid_x+(handle_cells-1)*cell_step/2,
+                   grid_y+(handle_cells-1)*cell_step/2, 0]) handle();
 
     // Reuse assembly geometry, undo its placement, and put screw heads on the bed.
-    row_y = max(trolley_length/2+trolley_end_tab_length, cutter_arm_length/2)+gap;
-    screw_step = max(screw_head_diameter, cutter_axle_head_diameter,
-                     hinge_head_diameter)+gap;
     wheel_head_x = bearing_center_x+bearing_width/2+screw_head_thickness;
     side_bottom_z = side_bearing_center_z-bearing_width/2-side_flange_thickness;
     color(bolt_color) {
         for (i=[0:3])
-            translate([i*screw_step, row_y, 0]) rotate([0, 90, 0])
+            place_small_part(i) rotate([0, 90, 0])
                 translate([-wheel_head_x, 0, -(body_bottom_z+axle_local_z)])
                     wheel_screw(1, 0);
         for (i=[0:1])
-            translate([(i+4)*screw_step, row_y, 0])
+            place_small_part(i+4)
                 translate([-side_bearing_center_x, 0, -side_bottom_z]) side_wheel_screw(0);
-        translate([6*screw_step, row_y, 0])
+        place_small_part(6)
             translate([-single_side_bearing_center_x, -single_side_bearing_y, -side_bottom_z])
                 single_side_bolt_and_nut();
         ear_outer_x = hinge_ear_center_x+hinge_ear_thickness/2;
-        translate([7*screw_step, row_y, 0]) rotate([0, -90, 0])
+        place_small_part(7) rotate([0, -90, 0])
             translate([ear_outer_x+hinge_washer_thickness+hinge_head_thickness, -hinge_axis_y, -hinge_axis_z]) hinge_pin();
         cutter_head_x = cutter_outer_cheek_x+cutter_side_sign*
                         (cutter_fork_thickness/2+cutter_axle_head_thickness);
-        translate([8*screw_step, row_y, 0]) rotate([0, cutter_side_sign*90, 0])
+        place_small_part(8) rotate([0, cutter_side_sign*90, 0])
             translate([-cutter_head_x, -cutter_local_y, -cutter_axle_local_z]) cutter_axle_local();
-        translate([0, row_y+screw_step, nut_thickness/2])
+        place_small_part(9) translate([0, 0, nut_thickness/2])
             translate([-single_side_bearing_center_x, -single_side_bearing_y,
                        -(body_top_z-nut_recess_below_top-nut_thickness/2)]) single_side_nut();
-        translate([screw_step, row_y+screw_step, hinge_nut_thickness/2]) rotate([0, 90, 0])
+        place_small_part(10) translate([0, 0, hinge_nut_thickness/2]) rotate([0, 90, 0])
             translate([-(ear_outer_x+hinge_washer_thickness+hinge_nut_thickness/2), -hinge_axis_y, -hinge_axis_z]) hinge_nut();
         for(i=[0:2])
-            translate([(i+4)*screw_step,row_y+screw_step,0])
-                side_bearing_spacer();
+            place_small_part(i+11) side_bearing_spacer();
         for (i=[0:1])
-            translate([(i+2)*screw_step, row_y+screw_step, 0])
+            place_small_part(i+14)
                 difference() {
                     cylinder(d=hinge_washer_outer_diameter, h=hinge_washer_thickness);
                     translate([0,0,-eps]) cylinder(d=hinge_pin_diameter+2*hinge_hole_clearance,
                                                   h=hinge_washer_thickness+2*eps);
                 }
+        for (i=[0:1]) place_small_part(i+16) cutter_washer();
+        place_small_part(18) handle_stud();
     }
-    // Seven bearing models and the cutter wheel, flat faces on the bed.
-    disc_step = max(bearing_outer_diameter, cutter_outer_diameter)+gap;
-    for (i=[0:6])
-        color(bearing_color) translate([i*disc_step, row_y+2*disc_step, bearing_width/2])
-            rotate([0,90,0]) bearing_disc();
-    color(cutter_wheel_color)
-        translate([7*disc_step, row_y+2*disc_step, cutter_width/2])
-            rotate([0,90,0]) translate([-cutter_local_x,-cutter_local_y,-cutter_axle_local_z])
-                cutter_wheel_local();
 }
 
 module cutter_arm_placed() {
@@ -1207,13 +1272,13 @@ module handle_stud() {
 module handle_placed() {
     if(show_handle) color(cutter_arm_color)
         place_on_cutter_arm()
-            translate([cutter_local_x,cutter_local_y,cutter_arm_thickness/2]) handle();
+            translate([cutter_local_x,cutter_local_y,cutter_arm_top_z]) handle();
 }
 module handle_stud_placed() {
     if(show_handle) color(bolt_color)
         place_on_cutter_arm()
             translate([cutter_local_x,cutter_local_y,
-                       cutter_arm_thickness/2-handle_stud_arm_engagement]) handle_stud();
+                       cutter_arm_top_z-handle_stud_arm_engagement]) handle_stud();
 }
 
 if (part == "assembly") assembly();
