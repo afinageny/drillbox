@@ -536,6 +536,15 @@ export function App() {
 }
 
 function boundParam(param: Param, vars: Vars, params: Param[]): Param {
+  const bed = params.find((p) => p.name === "bedsize");
+  if (bed) {
+    if (param.name === "bedsize") return { ...param, min: 20, step: 1 };
+    if (["length", "width", "height"].includes(param.name)) {
+      const value = vars.bedsize ?? bed.initial;
+      const size = typeof value === "number" && Number.isFinite(value) ? Math.max(20, value) : 240;
+      return { ...param, max: size };
+    }
+  }
   if (param.name === "thickness" && params.some((p) => p.name === "lid_half_thickness")) {
     return { ...param, min: 0.1, step: 0.1, recommendedMin: 2.4 };
   }

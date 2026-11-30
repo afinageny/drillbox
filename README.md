@@ -55,6 +55,8 @@ Available parts:
 
 Use `lid_open` to inspect the sliding action. The box size, wall thickness, lid clearance, window grid, sheet thickness, and internal divider grid are all configurable. A small calibration print is recommended before committing to a large box because the best sliding clearance depends on the printer and material.
 
+In the browser, `bedsize` sets the maximum of the length, width, and height sliders (240 mm by default). Enter a larger working size, such as 1000, for a larger printer. Divider height remains limited by the space below the lid. This controls individual dimensions; the complete print layout can exceed the bed size.
+
 ### Shuttlecock tube
 
 File: [`openscad/shuttlecock_tube.scad`](openscad/shuttlecock_tube.scad)

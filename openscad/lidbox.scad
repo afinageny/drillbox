@@ -5,13 +5,17 @@ part = "print"; // [print:print, assembly:assembly, box:box, lid upper:lidSandwi
 // Lid open, % (0 = closed)
 lid_open = 0; // [0:1:100]
 
+/* [Printer] */
+// Printer working size, mm (sets dimension slider limits)
+bedsize = 240;
+
 /* [Box] */
 // Length (slide direction), mm
-length = 80; // [20:1:200]
+length = 80; // [20:1:240]
 // Width, mm
-width = 50; // [20:1:200]
+width = 50; // [20:1:240]
 // Height, mm
-height = 40; // [15:1:200]
+height = 40; // [15:1:240]
 // Thickness, mm
 thickness = 3; // [1.5:0.5:12]
 // Fillet radius, mm
