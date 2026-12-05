@@ -17,7 +17,7 @@ width = 50; // [20:1:240]
 // Height, mm
 height = 40; // [15:1:240]
 // Thickness, mm
-thickness = 3; // [1.5:0.5:12]
+thickness = 4; // [1.5:0.5:12]
 // Fillet radius, mm
 fillet_radius = 1.5; // [0:0.1:6]
 
@@ -27,7 +27,7 @@ lid_half_thickness = 0; // [0:0.5:8]
 // Dovetail angle, °
 dovetail_angle = 20; // [8:1:35]
 // Clearance, mm
-clearance = 0.1; // [0.1:0.05:0.8]
+clearance = 0.02; // [0:0.01:0.8]
 // Peg diameter, mm
 peg_diameter = 1.6; // [1.2:0.1:2.4]
 
@@ -77,7 +77,8 @@ function fillet_r() =
     );
 function lid_h() = min(lid_half_thickness > 0 ? lid_half_thickness : wall() / 2, (height - wall() - 1) / 2);
 function end_fillet_r() = fillet_r();
-function flare() = min(lid_h() * tan(dovetail_angle), wall() - 0.8);
+// Each half continues the same slope; leave at least 0.8 mm outside the groove.
+function flare() = min(lid_h() * tan(dovetail_angle), (wall() - 0.8) / 2);
 function y_top() = width / 2 - wall();
 function y_bot() = y_top() + flare();
 function lid_c() = min(clearance, flare() / 3, lid_h() / 4);
@@ -202,7 +203,7 @@ module lid_end_fillets(len, hy, h) {
 module lid_frame(len, y_narrow, y_wide, h) {
     difference() {
         union() {
-            trap_x_inv(len, y_narrow, y_wide, h);
+            trap_x(len, y_wide + (y_wide - y_narrow), y_wide, h);
             translate([0, 0, h])
                 trap_x(len, y_wide, y_narrow, h);
         }
@@ -343,7 +344,7 @@ module lid_upper() {
 
 module lid_lower() {
     difference() {
-        trap_x_inv(lid_len(), yt(), yb(), lid_h());
+        trap_x(lid_len(), yb() + flare(), yb(), lid_h());
         window_through();
         window_pockets(false);
         pegs_female();
@@ -362,7 +363,7 @@ module place_lid(z) {
 
 function layout_gap() = 12;
 function frame_x() = length / 2 + 16;
-function frame_pitch() = 2 * yb() + layout_gap();
+function frame_pitch() = 2 * (yb() + flare()) + layout_gap();
 
 module lid_upper_layout() {
     translate([frame_x(), -frame_pitch() / 2, 0])
